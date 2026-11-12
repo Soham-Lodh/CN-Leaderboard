@@ -11,6 +11,11 @@ export const metadata: Metadata = {
   description:
     "Member contribution leaderboard of the Coding Ninjas KIIT Chapter: browse scores across chapter domains openly and transparently.",
   applicationName: "Coding Ninjas KIIT Chapter",
+  icons: {
+    icon: [{ url: "/branding/coding-ninjas-kiit.webp", type: "image/webp" }],
+    shortcut: [{ url: "/branding/coding-ninjas-kiit.webp", type: "image/webp" }],
+    apple: [{ url: "/branding/coding-ninjas-kiit.webp" }],
+  },
   openGraph: {
     siteName: "Coding Ninjas KIIT Chapter",
     type: "website",

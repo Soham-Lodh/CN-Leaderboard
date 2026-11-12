@@ -13,6 +13,7 @@ import { canManageGlobal } from "../auth/policy";
 import type { StaffContext } from "../auth/session";
 import { fail, ok, zodToResult, type ActionResult } from "../errors";
 import { ZodError } from "zod";
+import type { Prisma } from "@prisma/client";
 import { createDomainSchema, renameDomainSchema, deleteDomainSchema } from "../validation";
 import { slugify } from "../normalize";
 
@@ -182,20 +183,26 @@ export async function setDomainArchived(
 
 /**
  * Hard delete of a domain (President/VP only). Unlike archiving this
- * is irreversible:
+ * is irreversible and leaves no trace of the domain in the database:
  *
  *   - memberships, staff assignments and import batches are erased;
  *   - members that end up with no other membership are erased with it;
+ *     members still enrolled elsewhere are untouched;
  *   - score entries of THIS domain are erased (the domain's ledger);
- *   - audit history is preserved but unlinked: the AuditEvent FK uses
- *     ON DELETE SET NULL, and a DOMAIN_DELETED tombstone event carries
- *     the full before-state. Both facts rely on the trigger gate of
- *     migration 20261030000000: the append-only guards stay in force
- *     for every normal code path and permit mutation only inside a
- *     transaction that has set the transaction-scoped GUC
- *     app.history_delete_bypass = 'DOMAIN_DELETE'. SET LOCAL binds the
- *     value to this transaction, so it can never leak to another
- *     session and is cleared at commit/rollback.
+ *   - every audit event belonging to the domain is erased as well:
+ *     events scoped to it (domainId), events targeting the domain row,
+ *     events targeting its memberships, and events targeting the
+ *     member rows that only existed in this domain. One DOMAIN_DELETED
+ *     tombstone (no domainId reference) still records the deletion and
+ *     its counts so operator accountability survives the purge.
+ *
+ * All of the above relies on the trigger gate of migration
+ * 20261030000000: the append-only guards stay in force for every
+ * normal code path and permit mutation only inside a transaction that
+ * has set the transaction-scoped GUC
+ * app.history_delete_bypass = 'DOMAIN_DELETE'. SET LOCAL binds the
+ * value to this transaction, so it can never leak to another session
+ * and is cleared at commit/rollback.
  *
  * No idempotency reservation: deletion is terminal, a replay reports
  * NOT_FOUND. Lock hierarchy per lib/locking.ts: domain FOR UPDATE (3),
@@ -217,6 +224,7 @@ export async function deleteDomain(
     membersDeleted: number;
     assignmentsDeleted: number;
     importBatchesDeleted: number;
+    auditEventsDeleted: number;
   }>
 > {
   if (!canManageGlobal(ctx)) return fail("FORBIDDEN", "Global leadership role required");
@@ -237,10 +245,11 @@ export async function deleteDomain(
         where: { domainId },
         select: { id: true, memberId: true },
       });
+      const membershipIds = membershipRows.map((m) => m.id);
       const memberIds = [...new Set(membershipRows.map((m) => m.memberId))].sort();
 
       await lockMembersSorted(tx, memberIds);
-      await lockMembershipsSorted(tx, membershipRows.map((m) => m.id));
+      await lockMembershipsSorted(tx, membershipIds);
 
       await tx.$executeRawUnsafe("SET LOCAL app.history_delete_bypass = 'DOMAIN_DELETE'");
 
@@ -252,22 +261,43 @@ export async function deleteDomain(
       // Members left without any membership anywhere are erased too;
       // members still enrolled in other domains are untouched.
       let membersDeleted = 0;
+      let erasedMemberIds: string[] = [];
       if (memberIds.length > 0) {
         const stillElsewhere = await tx.domainMembership.findMany({
           where: { memberId: { in: memberIds }, domainId: { not: domainId } },
           select: { memberId: true },
         });
         const elsewhere = new Set(stillElsewhere.map((m) => m.memberId));
-        const orphans = memberIds.filter((id) => !elsewhere.has(id));
-        if (orphans.length > 0) {
-          membersDeleted = (await tx.member.deleteMany({ where: { id: { in: orphans } } })).count;
+        erasedMemberIds = memberIds.filter((id) => !elsewhere.has(id));
+        if (erasedMemberIds.length > 0) {
+          membersDeleted = (
+            await tx.member.deleteMany({ where: { id: { in: erasedMemberIds } } })
+          ).count;
         }
       }
 
       const assignmentsDeleted = await tx.domainAssignment.deleteMany({ where: { domainId } });
       const importBatchesDeleted = await tx.importBatch.deleteMany({ where: { domainId } });
 
-      // The domain row itself; AuditEvent FK unlinks preserved history.
+      // Purge the domain's audit history. Every event recorded against
+      // this domain carries its domainId, so that clause covers imports,
+      // scoring, exports and role changes. The remaining clauses catch
+      // rows written before a domainId was attached / rows keyed only by
+      // target, without ever touching another domain's history: shared
+      // members keep theirs, only member rows erased above lose theirs.
+      const auditScopes: Prisma.AuditEventWhereInput[] = [
+        { domainId },
+        { targetType: "Domain", targetId: domainId },
+      ];
+      if (membershipIds.length > 0) {
+        auditScopes.push({ targetType: "DomainMembership", targetId: { in: membershipIds } });
+      }
+      if (erasedMemberIds.length > 0) {
+        auditScopes.push({ targetType: "Member", targetId: { in: erasedMemberIds } });
+      }
+      const auditDeleted = await tx.auditEvent.deleteMany({ where: { OR: auditScopes } });
+
+      // The domain row itself — after this no row references the domain.
       await tx.domain.delete({ where: { id: domainId } });
 
       // Tombstone audit event (inserts are always permitted).
@@ -291,6 +321,7 @@ export async function deleteDomain(
           membersDeleted,
           assignmentsDeleted: assignmentsDeleted.count,
           importBatchesDeleted: importBatchesDeleted.count,
+          auditEventsDeleted: auditDeleted.count,
         },
       });
 
@@ -301,6 +332,7 @@ export async function deleteDomain(
         membersDeleted,
         assignmentsDeleted: assignmentsDeleted.count,
         importBatchesDeleted: importBatchesDeleted.count,
+        auditEventsDeleted: auditDeleted.count,
       };
     }, TX_OPTIONS);
 

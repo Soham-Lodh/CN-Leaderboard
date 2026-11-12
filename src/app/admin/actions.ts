@@ -132,7 +132,16 @@ export async function deleteDomainAction(_prev: AdminFormState, formData: FormDa
   const result = await deleteDomain(guard.data, domainId, confirmName, corrId);
   if (result.ok) {
     invalidateAfterWrite(domainId);
-    return { status: "ok", message: "Domain deleted permanently." };
+    const d = result.data;
+    return {
+      status: "ok",
+      message:
+        `Domain deleted permanently — ${d.membershipsDeleted} membership${d.membershipsDeleted === 1 ? "" : "s"}, ` +
+        `${d.scoreEntriesDeleted} score record${d.scoreEntriesDeleted === 1 ? "" : "s"}, ` +
+        `${d.membersDeleted} member${d.membersDeleted === 1 ? "" : "s"} and ` +
+        `${d.auditEventsDeleted} audit entr${d.auditEventsDeleted === 1 ? "y" : "ies"} removed.`,
+      data: { ...d },
+    };
   }
   return { status: "error", message: result.message, fields: result.fields };
 }

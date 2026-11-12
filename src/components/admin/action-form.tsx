@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useActionState } from "react";
+import { Loader2 } from "lucide-react";
 import type { AdminFormState } from "@/app/admin/actions";
 
 /**
@@ -47,15 +48,22 @@ export function ActionForm({
   }, [state]);
 
   return (
-    <form action={formAction} className={className}>
+    <form action={formAction} className={className} aria-busy={pending}>
       {children}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={pending}
-          className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-dark disabled:opacity-60"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {pending ? "Working…" : submitLabel}
+          {pending ? (
+            <>
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+              <span>Working…</span>
+            </>
+          ) : (
+            <span>{submitLabel}</span>
+          )}
         </button>
         {state.status !== "idle" && state.message ? (
           <p
