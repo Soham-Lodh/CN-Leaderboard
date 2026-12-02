@@ -69,6 +69,7 @@ describe("leaderboardQuerySchema", () => {
   it("coerces page, caps lengths and normalizes empty search", () => {
     expect(leaderboardQuerySchema.parse({ page: "3" }).page).toBe(3);
     expect(leaderboardQuerySchema.parse({ q: "   " }).q).toBeUndefined();
+    expect(leaderboardQuerySchema.parse({ domains: "web,design" }).domains).toBe("web");
     expect(leaderboardQuerySchema.safeParse({ page: "501" }).success).toBe(false);
     const long = "x".repeat(2001);
     expect(leaderboardQuerySchema.safeParse({ domains: long }).success).toBe(false);

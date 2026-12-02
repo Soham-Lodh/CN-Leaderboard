@@ -110,7 +110,11 @@ export const staffEmailSchemaFor = (domain: string) =>
 
 /** Querystring schema for the public leaderboard. */
 export const leaderboardQuerySchema = z.object({
-  domains: z.string().max(2000).optional(),
+  domains: z
+    .string()
+    .max(2000)
+    .optional()
+    .transform((value) => value?.split(",").find(Boolean)),
   q: z.string().trim().max(80).optional().transform((v) => (v && v.length ? v : undefined)),
   page: z.coerce
     .number()

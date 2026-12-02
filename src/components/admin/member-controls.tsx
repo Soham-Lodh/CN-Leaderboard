@@ -11,12 +11,14 @@ type FormState = { status: "idle" | "ok" | "error"; message: string };
 export function MemberRowControls({
   membershipId,
   memberId,
+  domainId,
   name,
   removed,
   canViewScoreHistory,
 }: {
   membershipId: string;
   memberId: string;
+  domainId: string;
   name: string;
   removed: boolean;
   canViewScoreHistory: boolean;
@@ -30,7 +32,7 @@ export function MemberRowControls({
       <RemoveForm membershipId={membershipId} remove={!removed} />
 
       {canViewScoreHistory ? (
-        <Link href={`/admin/audit?member=${memberId}`} className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 font-medium text-accent-dark hover:bg-accent-soft" title="View scoring history">
+        <Link href={`/admin/audit?domain=${domainId}&member=${memberId}`} className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 font-medium text-accent-dark hover:bg-accent-soft" title="View scoring history">
           <Eye size={12} aria-hidden="true" />
           Audit
         </Link>

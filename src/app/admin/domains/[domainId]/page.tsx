@@ -101,6 +101,7 @@ export default async function AdminDomainPage({ params }: PageProps) {
                         <MemberRowControls
                           membershipId={m.membershipId}
                           memberId={m.memberId}
+                          domainId={domain.id}
                           name={m.name}
                           removed={m.status !== "ACTIVE"}
                           canViewScoreHistory

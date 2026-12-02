@@ -41,10 +41,9 @@ export default async function LeaderboardPage({
     // Unvalidated slugs never reach SQL: they are only matched against
     // the freshly cached active-domain list.
     const domains = await listActiveDomains();
-    const selected =
-      parsed.domains && parsed.domains.length > 0
-        ? domains.filter((d) => parsed.domains!.split(",").includes(d.slug))
-        : domains;
+    const selected = parsed.domains
+      ? domains.filter((domain) => domain.slug === parsed.domains)
+      : domains;
     const data = await getLeaderboard(
       selected.map((d) => d.id),
       parsed.q,
@@ -61,7 +60,7 @@ export default async function LeaderboardPage({
           domainCount={selected.length}
           query={parsed.q ?? ""}
           pageParam={parsed.page}
-          selectedSlugs={parsed.domains && parsed.domains.length > 0 ? parsed.domains.split(",") : []}
+          selectedSlugs={parsed.domains ? [parsed.domains] : []}
         />
 
         {data.rows.length > 0 && data.page === 1 ? (
@@ -78,7 +77,7 @@ export default async function LeaderboardPage({
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Leaderboard</h1>
         <p className="text-sm text-muted">
-          Scores combine every selected domain per member. Rank ties settle by roll number for stable ordering.
+          Select a domain to see only its members, or view the full leaderboard across all domains. Rank ties settle by roll number.
         </p>
       </header>
 

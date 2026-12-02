@@ -19,10 +19,9 @@ export async function GET(request: NextRequest) {
   const query = parsed.success ? parsed.data : leaderboardQuerySchema.parse({});
 
   const domains = await listActiveDomains();
-  const selected =
-    query.domains && query.domains.length > 0
-      ? domains.filter((d) => query.domains!.split(",").includes(d.slug))
-      : domains;
+  const selected = query.domains
+    ? domains.filter((domain) => domain.slug === query.domains)
+    : domains;
 
   const data = await getLeaderboard(
     selected.map((d) => d.id),

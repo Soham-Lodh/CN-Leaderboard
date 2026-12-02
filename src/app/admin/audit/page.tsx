@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { listDomainAuditMembers } from "@/lib/services/audit-queries";
 import { getMembershipLedger } from "@/lib/services/scoring";
 import { AdminShell } from "@/components/admin/shell";
+import { AuditDomainFilter } from "@/components/admin/audit-domain-filter";
 import { Badge, Card, ScoreValue, SectionTitle } from "@/components/ui";
 import { TableSkeleton } from "@/components/skeletons";
 
@@ -23,8 +24,8 @@ interface PageProps {
  * can never list or open another domain's history.
  *
  * The domain resolution (required for scope gating) runs first; the
- * members table and the optional ledger then stream in behind a
- * Suspense boundary so the shell and domain pills paint immediately.
+ * members table and requested ledger then stream behind a Suspense
+ * boundary so the shell and domain selector paint immediately.
  */
 export default async function AdminAuditPage({ searchParams }: PageProps) {
   const ctx = await requireStaffPage();
@@ -45,23 +46,47 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
   }
 
   const requestedDomain = params.domain && /^[0-9a-f-]{36}$/i.test(params.domain) ? params.domain : null;
-  const domainId = visible.some((d) => d.id === requestedDomain) ? requestedDomain! : visible[0]!.id;
+  const requestedVisibleDomain = visible.find((d) => d.id === requestedDomain);
+  if (params.member && !requestedVisibleDomain) {
+    return (
+      <AdminShell
+        title="Audit"
+        description="Select an authorized domain to view its members and scoring history."
+        context={{
+          globalRole: ctx.globalRole === "PRESIDENT" || ctx.globalRole === "VICE_PRESIDENT" ? ctx.globalRole : null,
+          domains: visible.map((d) => ({ id: d.id, name: d.name })),
+        }}
+      >
+        <AuditDomainFilter domains={visible} selectedDomainId={visible[0]!.id} />
+        <Card>
+          <p role="alert" className="text-sm text-danger">
+            This member audit link is missing a valid domain or the domain is not available to your account.
+          </p>
+        </Card>
+      </AdminShell>
+    );
+  }
+  const domainId = requestedVisibleDomain?.id ?? visible[0]!.id;
   const domain = visible.find((d) => d.id === domainId)!;
 
   async function MembersAndLedger() {
     const membersResult = await listDomainAuditMembers(ctx, domainId);
 
-    // Optional member drill-down.
+    // A member query opens only that member's ledger, never another
+    // domain's default member list.
     let ledger: Awaited<ReturnType<typeof getMembershipLedger>> | null = null;
     const memberIdParam = params.member;
+    let memberNotFound = false;
     if (memberIdParam && membersResult.ok) {
-      const membership = await prisma.domainMembership.findFirst({
-        where: { memberId: memberIdParam, domainId },
-        select: { id: true },
-      });
+      const membership = /^[0-9a-f-]{36}$/i.test(memberIdParam)
+        ? await prisma.domainMembership.findFirst({
+            where: { memberId: memberIdParam, domainId },
+            select: { id: true },
+          })
+        : null;
       if (membership) {
         ledger = await getMembershipLedger(ctx, membership.id);
-      }
+      } else memberNotFound = true;
     }
 
     return (
@@ -70,11 +95,13 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
         <Card>
           <p role="alert" className="text-sm text-danger">{membersResult.message}</p>
         </Card>
-      ) : membersResult.data.rows.length === 0 ? (
+      ) : null}
+      {!memberIdParam && membersResult.ok && membersResult.data.rows.length === 0 ? (
         <Card>
           <p className="text-sm text-muted">No active members in this domain yet.</p>
         </Card>
-      ) : (
+      ) : null}
+      {!memberIdParam && membersResult.ok && membersResult.data.rows.length > 0 ? (
         <Card>
           <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
             <caption className="sr-only">Members in {domain.name} with total points</caption>
@@ -106,7 +133,7 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
             </tbody>
           </table></div>
         </Card>
-      )}
+      ) : null}
 
       {ledger && ledger.ok ? (
         <section aria-label={`Scoring history for ${ledger.data.memberName}`} className="space-y-2">
@@ -156,6 +183,10 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
         <Card>
           <p role="alert" className="text-sm text-danger">{ledger.message}</p>
         </Card>
+      ) : memberIdParam && memberNotFound ? (
+        <Card>
+          <p role="alert" className="text-sm text-danger">This member does not belong to the selected domain.</p>
+        </Card>
       ) : null}
       </>
     );
@@ -170,20 +201,7 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
         domains: visible.map((d) => ({ id: d.id, name: d.name })),
       }}
     >
-      <nav aria-label="Domains" className="flex flex-wrap gap-2">
-        {visible.map((d) => (
-          <Link
-            key={d.id}
-            href={`/admin/audit?domain=${d.id}`}
-            aria-current={d.id === domainId ? "page" : undefined}
-            className={`min-h-9 rounded-full border px-3 text-sm ${
-              d.id === domainId ? "border-accent bg-accent-soft font-semibold text-accent-dark" : "border-line bg-white text-muted hover:bg-surface"
-            }`}
-          >
-            {d.name}
-          </Link>
-        ))}
-      </nav>
+      <AuditDomainFilter domains={visible} selectedDomainId={domainId} />
 
       <Suspense fallback={
         <div aria-busy="true" aria-live="polite">
