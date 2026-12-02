@@ -32,6 +32,10 @@ export const memberNameSchema = z
   .max(NAME_LIMIT)
   .transform(normalizeName);
 
+export const staffDisplayNameSchema = z.object({
+  displayName: memberNameSchema,
+});
+
 export const rawRollSchema = z
   .string()
   .trim()

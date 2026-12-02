@@ -5,6 +5,7 @@ import {
   importRowSchema,
   leaderboardQuerySchema,
   reasonSchema,
+  staffDisplayNameSchema,
 } from "@/lib/validation";
 
 describe("adjustScoreSchema (PRD §7)", () => {
@@ -73,5 +74,13 @@ describe("leaderboardQuerySchema", () => {
     expect(leaderboardQuerySchema.safeParse({ page: "501" }).success).toBe(false);
     const long = "x".repeat(2001);
     expect(leaderboardQuerySchema.safeParse({ domains: long }).success).toBe(false);
+  });
+});
+
+describe("staffDisplayNameSchema", () => {
+  it("trims and normalizes required staff display names", () => {
+    expect(staffDisplayNameSchema.parse({ displayName: "  Ada   Lovelace " }).displayName).toBe("Ada Lovelace");
+    expect(staffDisplayNameSchema.safeParse({ displayName: " " }).success).toBe(false);
+    expect(staffDisplayNameSchema.safeParse({ displayName: "A" }).success).toBe(false);
   });
 });

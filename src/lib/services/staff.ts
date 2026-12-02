@@ -5,8 +5,9 @@ import { recordAudit } from "../audit";
 import { acquirePresidentGuard, setTransactionTimeouts, lockGlobalRolesFor, TX_OPTIONS } from "../locking";
 import { canAppointGlobalRole, canManageGlobal, canRevokeGlobalRole } from "../auth/policy";
 import type { StaffContext } from "../auth/session";
-import { fail, ok, type ActionResult } from "../errors";
+import { fail, ok, zodToResult, type ActionResult } from "../errors";
 import { hasEmailSuffix, normalizeEmail } from "../normalize";
+import { staffDisplayNameSchema } from "../validation";
 
 export type GlobalRole = "PRESIDENT" | "VICE_PRESIDENT";
 export type DomainRole = "LEAD" | "CO_LEAD";
@@ -119,18 +120,19 @@ export async function provisionStaff(
 async function findOrCreateStaffForAppointment(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
   email: string,
+  displayName: string,
   ctx: StaffContext,
   corrId: string,
-): Promise<{ id: string; email: string; isActive: boolean }> {
+): Promise<{ id: string; email: string }> {
   const existing = await tx.staffAccount.findUnique({ where: { email } });
   if (existing) {
-    if (existing.status === "REVOKED") {
-      const updated = await tx.staffAccount.update({ where: { id: existing.id }, data: { status: "ACTIVE" } });
-      return { id: updated.id, email: updated.email, isActive: true };
-    }
-    return { id: existing.id, email: existing.email, isActive: true };
+    const updated = await tx.staffAccount.update({
+      where: { id: existing.id },
+      data: { displayName, status: "ACTIVE" },
+    });
+    return { id: updated.id, email: updated.email };
   }
-  const created = await tx.staffAccount.create({ data: { email, status: "ACTIVE" } });
+  const created = await tx.staffAccount.create({ data: { email, displayName, status: "ACTIVE" } });
   await recordAudit(tx, {
     action: "STAFF_PROVISIONED",
     targetType: "StaffAccount",
@@ -138,15 +140,16 @@ async function findOrCreateStaffForAppointment(
     actorStaffAccountId: ctx.staffAccountId,
     actorEmailSnapshot: ctx.email,
     requestId: corrId,
-    afterState: { email },
+    afterState: { email, displayName, status: "ACTIVE" },
   });
-  return { id: created.id, email: created.email, isActive: true };
+  return { id: created.id, email: created.email };
 }
 
 /** Appoint a President or Vice President. Guarded by the last-President rule. */
 export async function appointGlobalRole(
   ctx: StaffContext,
   rawEmail: unknown,
+  rawDisplayName: unknown,
   role: GlobalRole,
   corrId: string,
 ): Promise<ActionResult<{ staffId: string; role: GlobalRole }>> {
@@ -154,10 +157,13 @@ export async function appointGlobalRole(
   if (!canAppointGlobalRole(ctx, role)) {
     return fail("FORBIDDEN", "Only a President can appoint Presidents");
   }
+  const parsedName = staffDisplayNameSchema.safeParse({ displayName: rawDisplayName });
+  if (!parsedName.success) return zodToResult(parsedName.error);
   const email = normalizeEmail(typeof rawEmail === "string" ? rawEmail : "");
   if (!isStaffEmail(email)) {
     return fail("VALIDATION_ERROR", "Institutional email required");
   }
+  const displayName = parsedName.data.displayName;
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -167,7 +173,7 @@ export async function appointGlobalRole(
       // protected against concurrent revoke/appoint combinations.
       await acquirePresidentGuard(tx);
 
-      const target = await findOrCreateStaffForAppointment(tx, email, ctx, corrId);
+      const target = await findOrCreateStaffForAppointment(tx, email, displayName, ctx, corrId);
 
       // Lock the target's current active role row (level 6), then read it.
       await lockGlobalRolesFor(tx, [target.id]);
@@ -216,7 +222,7 @@ export async function appointGlobalRole(
         targetId: created.id,
         actorStaffAccountId: ctx.staffAccountId,
         actorEmailSnapshot: ctx.email,
-        afterState: { role, staffAccountId: target.id, staffEmail: email },
+        afterState: { role, staffAccountId: target.id, staffEmail: email, displayName },
         requestId: corrId,
       });
       return { staffId: target.id, role };
@@ -324,10 +330,14 @@ export async function appointDomainRole(
   ctx: StaffContext,
   domainId: string,
   rawEmail: unknown,
+  rawDisplayName: unknown,
   role: DomainRole,
   corrId: string,
 ): Promise<ActionResult<{ assignmentId: string; staffId: string }>> {
   if (!canManageGlobal(ctx)) return fail("FORBIDDEN", "Global leadership role required");
+  const parsedName = staffDisplayNameSchema.safeParse({ displayName: rawDisplayName });
+  if (!parsedName.success) return zodToResult(parsedName.error);
+  const displayName = parsedName.data.displayName;
   const email = normalizeEmail(typeof rawEmail === "string" ? rawEmail : "");
   if (!/^[0-9a-f-]{36}$/i.test(domainId)) return fail("VALIDATION_ERROR", "Invalid domain");
   if (!hasEmailSuffix(email, env().ALLOWED_EMAIL_DOMAIN)) {
@@ -341,7 +351,7 @@ export async function appointDomainRole(
       const domain = await tx.domain.findUnique({ where: { id: domainId }, select: { id: true } });
       if (!domain) throw new NotFoundSignal("Domain not found");
 
-      const target = await findOrCreateStaffForAppointment(tx, email, ctx, corrId);
+      const target = await findOrCreateStaffForAppointment(tx, email, displayName, ctx, corrId);
       // Lock this domain's existing role rows in stable order before
       // revoking/creating, then re-read to decide under fresh state.
       const domainAssignments = await tx.domainAssignment.findMany({
@@ -387,7 +397,7 @@ export async function appointDomainRole(
         actorStaffAccountId: ctx.staffAccountId,
         actorEmailSnapshot: ctx.email,
         domainId,
-        afterState: { role, staffAccountId: target.id, staffEmail: email },
+        afterState: { role, staffAccountId: target.id, staffEmail: email, displayName },
         requestId: corrId,
       });
       return { assignmentId: created.id, staffId: target.id };

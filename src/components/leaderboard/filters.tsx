@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { cn } from "../ui";
 import type { PublicDomain } from "@/lib/services/leaderboard";
 
@@ -85,16 +85,13 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
           Search name or roll number
         </label>
         <div className="relative">
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint">
-            <Search size={16} aria-hidden="true" />
-          </span>
           <input
             id="leaderboard-search"
             type="search"
             value={inputValue}
             onChange={(e) => onSearch(e.target.value)}
             placeholder="e.g. Riya or 2105234"
-            className="w-full rounded-lg border border-line bg-white py-2.5 pl-9 pr-9 text-sm outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20"
+            className="w-full rounded-lg border border-line bg-white py-2.5 pl-3 pr-9 text-sm outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20"
           />
           {inputValue ? (
             <button

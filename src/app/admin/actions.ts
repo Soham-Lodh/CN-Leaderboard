@@ -352,10 +352,14 @@ export async function appointGlobalRoleAction(_prev: AdminFormState, formData: F
   const result = await appointGlobalRole(
     guard.data,
     formData.get("email"),
+    formData.get("displayName"),
     role as "PRESIDENT" | "VICE_PRESIDENT",
     corrId,
   );
-  if (result.ok) return { status: "ok", message: `${role === "PRESIDENT" ? "President" : "Vice President"} appointed.` };
+  if (result.ok) {
+    revalidatePath("/admin/staff");
+    return { status: "ok", message: `${role === "PRESIDENT" ? "President" : "Vice President"} appointed.` };
+  }
   return { status: "error", message: result.message, fields: result.fields };
 }
 
@@ -377,10 +381,14 @@ export async function appointDomainRoleAction(_prev: AdminFormState, formData: F
     guard.data,
     String(formData.get("domainId") ?? ""),
     formData.get("email"),
+    formData.get("displayName"),
     role as "LEAD" | "CO_LEAD",
     corrId,
   );
-  if (result.ok) return { status: "ok", message: `${role === "LEAD" ? "Lead" : "Co-lead"} appointed.` };
+  if (result.ok) {
+    revalidatePath("/admin/staff");
+    return { status: "ok", message: `${role === "LEAD" ? "Lead" : "Co-lead"} appointed.` };
+  }
   return { status: "error", message: result.message, fields: result.fields };
 }
 
