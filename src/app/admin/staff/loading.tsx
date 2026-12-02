@@ -17,6 +17,11 @@ export default function AdminStaffLoading() {
         </div>
         <div className="mt-3 h-11 w-28 motion-safe:animate-pulse rounded-lg bg-surface" />
       </CardSkeleton>
+      <div className="grid gap-3 rounded-lg border border-line bg-card p-4 sm:grid-cols-2 lg:grid-cols-5">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-11 motion-safe:animate-pulse rounded-lg bg-surface" />
+        ))}
+      </div>
       <DivideListSkeleton rows={5} />
     </AdminShellSkeleton>
   );

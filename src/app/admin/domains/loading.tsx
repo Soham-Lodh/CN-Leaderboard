@@ -12,6 +12,10 @@ export default function AdminDomainsLoading() {
         </div>
         <div className="mt-3 h-11 w-32 motion-safe:animate-pulse rounded-lg bg-surface" />
       </CardSkeleton>
+      <div className="space-y-3">
+        <div className="h-5 w-36 motion-safe:animate-pulse rounded bg-surface" />
+        <div className="h-11 max-w-md motion-safe:animate-pulse rounded-lg border border-line bg-surface" />
+      </div>
       <GridListSkeleton rows={3} />
     </AdminShellSkeleton>
   );
