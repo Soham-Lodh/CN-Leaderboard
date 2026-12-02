@@ -7,7 +7,6 @@ import { Card, SectionTitle } from "@/components/ui";
 import { ActionForm } from "@/components/admin/action-form";
 import { StaffRoster } from "@/components/admin/staff-roster";
 import {
-  provisionStaffAction,
   appointGlobalRoleAction,
   appointDomainRoleAction,
 } from "../actions";
@@ -33,25 +32,12 @@ export default async function AdminStaffPage() {
   return (
     <AdminShell
       title="Staff"
-      description="Provision institutional emails, appoint President/VP, and assign domain leads. Every change is audited."
+      description="Appoint President/VP, and assign domain leads/co-leads. Every change is audited."
       context={{
         globalRole: ctx.globalRole === "PRESIDENT" || ctx.globalRole === "VICE_PRESIDENT" ? ctx.globalRole : null,
         domains: [],
       }}
     >
-      <Card>
-        <SectionTitle>Provision a staff account</SectionTitle>
-        <ActionForm action={provisionStaffAction} submitLabel="Provision" className="mt-2 space-y-3">
-          <label className="block space-y-1">
-            <span className="text-sm font-medium">Institutional email</span>
-            <input name="email" type="email" required maxLength={120} className="input-base max-w-md" placeholder="name@kiit.ac.in" />
-          </label>
-          <p className="text-xs text-muted">
-            Provisioning only creates the staff record — the person gains access after they sign in with Google and an active role is assigned.
-          </p>
-        </ActionForm>
-      </Card>
-
       <Card>
         <SectionTitle>Appoint President / Vice President</SectionTitle>
         <ActionForm action={appointGlobalRoleAction} submitLabel="Appoint" className="mt-2 space-y-3">
