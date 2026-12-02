@@ -58,7 +58,7 @@ export default async function AdminStaffPage() {
           <div className="grid gap-3 sm:max-w-4xl sm:grid-cols-3">
             <label className="block space-y-1">
               <span className="text-sm font-medium">Name</span>
-              <input name="displayName" required minLength={2} maxLength={120} className="input-base" placeholder="e.g. Soham Lodh" />
+              <input name="displayName" required minLength={2} maxLength={120} className="input-base" placeholder="e.g. Full Name" />
             </label>
             <label className="block space-y-1">
               <span className="text-sm font-medium">Institutional email</span>
@@ -84,7 +84,7 @@ export default async function AdminStaffPage() {
           <div className="grid gap-3 sm:max-w-4xl sm:grid-cols-2 lg:grid-cols-4">
             <label className="block space-y-1">
               <span className="text-sm font-medium">Name</span>
-              <input name="displayName" required minLength={2} maxLength={120} className="input-base" placeholder="e.g. Soham Lodh" />
+              <input name="displayName" required minLength={2} maxLength={120} className="input-base" placeholder="e.g. Full Name" />
             </label>
             <label className="block space-y-1">
               <span className="text-sm font-medium">Institutional email</span>
