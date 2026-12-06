@@ -480,7 +480,10 @@ async function runImportTransaction(
         actorStaffAccountId: ctx.staffAccountId,
         filename: file.safeName,
         contentHash: sha256Hex(file.bytes.toString("base64")),
-        status: skipInvalid ? "COMPLETED_PARTIAL" : "COMPLETED",
+        // ImportBatch.status is VarChar(16): keep every value inside it
+        // ("COMPLETED_PARTIAL" is 17 chars and made the commit fail
+        // after all the other writes had succeeded).
+        status: skipInvalid ? "PARTIAL_IMPORT" : "COMPLETED",
         membershipsCreated: created,
         membershipsReactivated: reactivated,
         rowsSkipped: skipped,
