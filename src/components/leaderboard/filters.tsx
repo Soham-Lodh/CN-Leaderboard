@@ -64,10 +64,11 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
     return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
   }, [isDomainMenuOpen]);
 
-  const selectDomain = (slug?: string) => {
+  // The leaderboard ranks one domain at a time; there is no "all domains"
+  // option, so a selection always writes a slug.
+  const selectDomain = (slug: string) => {
     push((next) => {
-      if (slug) next.set("domains", slug);
-      else next.delete("domains");
+      next.set("domains", slug);
     });
     setIsDomainMenuOpen(false);
     domainTriggerRef.current?.focus();
@@ -80,6 +81,9 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
 
   return (
     <section aria-label="Leaderboard filters" className="space-y-4">
+      {/* Search only applies once a domain is loaded, so it stays hidden
+          until one is selected. */}
+      {selectedDomain ? (
       <div>
         <label htmlFor="leaderboard-search" className="mb-1.5 block text-sm font-medium">
           Search name or roll number
@@ -105,6 +109,7 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
           ) : null}
         </div>
       </div>
+      ) : null}
 
       <div className="min-w-0 space-y-1.5">
         <p className="block text-sm font-medium" id="domain-filter-label">Domain</p>
@@ -125,7 +130,7 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
             )}
           >
             <span id="domain-filter-value" className={selectedDomain ? "text-ink" : "text-muted"}>
-              {selectedDomain?.name ?? "All domains"}
+              {selectedDomain?.name ?? "Select a domain"}
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-faint" />
           </button>
@@ -149,15 +154,6 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
                 className="mb-2 w-full rounded-md border border-line px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
               />
               <div role="listbox" aria-label="Domains" className="max-h-60 overflow-y-auto">
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={!selectedDomain}
-                  onClick={() => selectDomain()}
-                  className="min-h-10 w-full rounded-md px-3 text-left text-sm text-muted hover:bg-surface aria-selected:bg-accent-soft aria-selected:text-accent-dark"
-                >
-                  All domains
-                </button>
                 {visibleDomains.map((domain) => (
                   <button
                     key={domain.id}
@@ -177,7 +173,11 @@ export function LeaderboardFilters({ domains }: { domains: PublicDomain[] }) {
             </div>
           ) : null}
         </div>
-        <p className="text-xs text-muted">Select one domain to see only its members.</p>
+        <p className="text-xs text-muted">
+          {selectedDomain
+            ? "Only this domain's members are ranked."
+            : "Choose a domain to load its leaderboard."}
+        </p>
       </div>
     </section>
   );

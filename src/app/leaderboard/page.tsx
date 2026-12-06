@@ -13,7 +13,7 @@ import { leaderboardQuerySchema } from "@/lib/validation";
  */
 export const metadata: Metadata = {
   title: "Leaderboard · Coding Ninjas KIIT Chapter",
-  description: "Member scores across the chapter's domains, updated as staff assign points.",
+  description: "Member scores per domain, updated as staff assign points.",
   robots: { index: false, follow: false },
 };
 
@@ -41,14 +41,24 @@ export default async function LeaderboardPage({
     // Unvalidated slugs never reach SQL: they are only matched against
     // the freshly cached active-domain list.
     const domains = await listActiveDomains();
-    const selected = parsed.domains
-      ? domains.filter((domain) => domain.slug === parsed.domains)
-      : domains;
-    const data = await getLeaderboard(
-      selected.map((d) => d.id),
-      parsed.q,
-      parsed.page,
-    );
+    const selectedDomain = parsed.domains
+      ? domains.find((domain) => domain.slug === parsed.domains)
+      : undefined;
+
+    // Standings are per-domain only. The cross-domain aggregate was
+    // retired because summing memberships across domains produced ranks
+    // that disagreed with each domain's own leaderboard; nothing is
+    // ranked until a domain is selected.
+    if (!selectedDomain) {
+      return (
+        <>
+          <LeaderboardFilters domains={domains} />
+          <SelectDomainPrompt available={domains.length} />
+        </>
+      );
+    }
+
+    const data = await getLeaderboard([selectedDomain.id], parsed.q, parsed.page);
 
     return (
       <>
@@ -56,16 +66,16 @@ export default async function LeaderboardPage({
 
         <LeaderboardTable
           data={data}
-          domains={new Map(domains.map((d) => [d.id, d]))}
-          domainCount={selected.length}
+          domains={new Map([[selectedDomain.id, selectedDomain]])}
+          domainCount={1}
           query={parsed.q ?? ""}
           pageParam={parsed.page}
-          selectedSlugs={parsed.domains ? [parsed.domains] : []}
+          selectedSlugs={[selectedDomain.slug]}
         />
 
         {data.rows.length > 0 && data.page === 1 ? (
           <p className="text-center text-xs text-faint">
-            Showing {Math.min(LEADERBOARD_PAGE_SIZE, data.rows.length)} of {data.totalMembers} ranked members
+            Showing {Math.min(LEADERBOARD_PAGE_SIZE, data.rows.length)} of {data.totalMembers} ranked members in {selectedDomain.name}
           </p>
         ) : null}
       </>
@@ -77,12 +87,12 @@ export default async function LeaderboardPage({
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Leaderboard</h1>
         <p className="text-sm text-muted">
-          Select a domain to see only its members, or view the full leaderboard across all domains. Rank ties settle by roll number.
+          Select a domain to see its members and points. Rank ties settle by roll number.
         </p>
       </header>
 
       <Suspense
-        key={`${parsed.domains ?? "all"}|${parsed.q ?? ""}|${parsed.page ?? 1}`}
+        key={`${parsed.domains ?? "none"}|${parsed.q ?? ""}|${parsed.page ?? 1}`}
         fallback={
           <div aria-busy="true" aria-live="polite">
             <FiltersSkeleton />
@@ -96,6 +106,19 @@ export default async function LeaderboardPage({
   );
 }
 
+/** Shown until a domain is picked: the page ranks one domain at a time. */
+function SelectDomainPrompt({ available }: { available: number }) {
+  return (
+    <div className="rounded-xl border border-dashed border-line bg-card px-6 py-16 text-center">
+      <p className="text-sm font-medium">Select a domain first</p>
+      <p className="mt-1 text-sm text-muted">
+        {available === 0
+          ? "No active domains yet. A leaderboard appears here once a domain is created and staff are assigned."
+          : "Choose a domain above to load its leaderboard. You can then search its members and page through its ranks."}
+      </p>
+    </div>
+  );
+}
 
 function FiltersSkeleton() {
   return (
@@ -127,4 +150,3 @@ function TableRowsSkeleton() {
     </ul>
   );
 }
-

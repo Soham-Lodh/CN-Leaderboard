@@ -8,6 +8,9 @@ import { leaderboardQuerySchema } from "@/lib/validation";
  * accepted here (untrusted clients cannot cause cache misses at
  * attacker-chosen keys beyond normal size limits, and the response
  * body contains only public fields).
+ *
+ * Standings are per-domain only (the cross-domain aggregate that summed
+ * every membership was retired), so `domains=<slug>` is required.
  */
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
@@ -18,16 +21,24 @@ export async function GET(request: NextRequest) {
   });
   const query = parsed.success ? parsed.data : leaderboardQuerySchema.parse({});
 
-  const domains = await listActiveDomains();
-  const selected = query.domains
-    ? domains.filter((domain) => domain.slug === query.domains)
-    : domains;
+  if (!query.domains) {
+    return NextResponse.json(
+      { error: "DOMAIN_REQUIRED", message: "Select a domain: ?domains=<slug>" },
+      { status: 400, headers: { "cache-control": "private, no-store" } },
+    );
+  }
 
-  const data = await getLeaderboard(
-    selected.map((d) => d.id),
-    query.q,
-    query.page,
-  );
+  const domains = await listActiveDomains();
+  const selected = domains.find((domain) => domain.slug === query.domains);
+
+  if (!selected) {
+    return NextResponse.json(
+      { error: "DOMAIN_NOT_FOUND", message: "No active domain with that slug" },
+      { status: 404, headers: { "cache-control": "private, no-store" } },
+    );
+  }
+
+  const data = await getLeaderboard([selected.id], query.q, query.page);
 
   return NextResponse.json(data, {
     // Freshness comes from the Next data cache (25s TTL + immediate
