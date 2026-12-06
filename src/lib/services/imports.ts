@@ -2,14 +2,15 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { prisma } from "../db";
 import { invalidatePublicCaches } from "../cache";
-import { recordAudit } from "../audit";
+import { recordAudits, type AuditRecordInput } from "../audit";
 import {
+  importTxOptions,
+  isTransactionExpired,
   isTransientDbError,
   lockDomain,
   lockMembersSorted,
   lockMembershipsSorted,
   setTransactionTimeouts,
-  TX_OPTIONS,
 } from "../locking";
 import { canAccessDomain } from "../auth/policy";
 import type { StaffContext } from "../auth/session";
@@ -177,6 +178,19 @@ export async function commitImport(
       if (error instanceof StoredSummarySignal) return error.result;
       if (error instanceof ImportConflictSignal) return error.result;
       if (error instanceof NotFoundSignal) return fail("NOT_FOUND", error.message);
+      // The transaction expired before commit (slow pooled database).
+      // Nothing partial is visible; the same batch key replays safely.
+      if (isTransactionExpired(error) && attempt < 1) {
+        attempt += 1;
+        await sleepMs(250);
+        continue;
+      }
+      if (isTransactionExpired(error)) {
+        return fail(
+          "INTERNAL_ERROR",
+          "The database took too long to finish this import, so it was rolled back — nothing was saved. Submit the same file again; the import is idempotent and will not duplicate members.",
+        );
+      }
       if (isTransientDbError(error) && attempt < 2) {
         attempt += 1;
         await sleepMs(60 * attempt);
@@ -218,6 +232,12 @@ async function runImportTransaction(
 
   return prisma.$transaction(async (tx) => {
     await setTransactionTimeouts(tx);
+
+    // Audit rows are collected and written in ONE statement at the end
+    // of the commit: a big import is otherwise dominated by per-row
+    // audit round trips, which is what pushed the transaction past its
+    // budget on a pooled/remote database.
+    const pendingAudits: AuditRecordInput[] = [];
 
     // 1. Idempotency reservation for the whole batch.
     const existing = await tx.idempotencyRecord.findUnique({
@@ -330,7 +350,7 @@ async function runImportTransaction(
           where: { id: member.id },
           data: { archivedAt: null, updatedById: ctx.staffAccountId },
         });
-        await recordAudit(tx, {
+        pendingAudits.push({
           action: "MEMBER_RESTORED",
           targetType: "Member",
           targetId: member.id,
@@ -352,7 +372,7 @@ async function runImportTransaction(
           where: { id: membership.id },
           data: { status: "ACTIVE", removedAt: null, removedById: null },
         });
-        await recordAudit(tx, {
+        pendingAudits.push({
           action: "MEMBERSHIP_RESTORED",
           targetType: "DomainMembership",
           targetId: membership.id,
@@ -382,7 +402,7 @@ async function runImportTransaction(
           },
         });
         memberByRoll.set(roll, member);
-        await recordAudit(tx, {
+        pendingAudits.push({
           action: "MEMBER_CREATED",
           targetType: "Member",
           targetId: member.id,
@@ -397,7 +417,7 @@ async function runImportTransaction(
       const newMembership = await tx.domainMembership.create({
         data: { domainId, memberId: member.id, status: "ACTIVE", createdById: ctx.staffAccountId },
       });
-      await recordAudit(tx, {
+      pendingAudits.push({
         action: "MEMBERSHIP_ADDED",
         targetType: "DomainMembership",
         targetId: newMembership.id,
@@ -438,7 +458,7 @@ async function runImportTransaction(
           idempotencyKey: `${batchKey}:${p.membershipId}`,
         },
       });
-      await recordAudit(tx, {
+      pendingAudits.push({
         action: "SCORE_ADJUSTED",
         targetType: "DomainMembership",
         targetId: p.membershipId,
@@ -468,7 +488,7 @@ async function runImportTransaction(
       },
     });
 
-    await recordAudit(tx, {
+    pendingAudits.push({
       action: "IMPORT_COMPLETED",
       targetType: "ImportBatch",
       targetId: domainId,
@@ -478,6 +498,9 @@ async function runImportTransaction(
       afterState: summary as unknown as Record<string, unknown>,
       requestId: corrId,
     });
+
+    // One INSERT for every audit event of this import.
+    await recordAudits(tx, pendingAudits);
 
     await tx.idempotencyRecord.update({
       where: {
@@ -491,7 +514,7 @@ async function runImportTransaction(
     });
 
     return ok(summary);
-  }, TX_OPTIONS);
+  }, importTxOptions(parsed.rows.length));
 }
 
 // ------------------------------------------------------------------

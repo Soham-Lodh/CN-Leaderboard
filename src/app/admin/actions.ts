@@ -21,6 +21,7 @@ import { requireGlobalAction, requireStaffAction } from "@/lib/auth/guards";
 import { newCorrelationId } from "@/lib/ids";
 import { type ActionResult } from "@/lib/errors";
 import { invalidatePublicCaches } from "@/lib/cache";
+import { logger } from "@/lib/logger";
 
 /**
  * Server Actions: the only write paths in the application. Each action
@@ -284,41 +285,53 @@ export async function importMembersAction(_prev: AdminFormState, formData: FormD
   const skipInvalid = String(formData.get("skipInvalid") ?? "") === "true";
   const corrId = newCorrelationId();
 
-  if (!skipInvalid) {
-    // Preview first so invalid rows are listed with nothing written.
-    const preview = await previewImport(guard.data, domainId, formData);
-    if (preview.ok) {
-      if (preview.data.invalidCount > 0) {
-        revalidatePath(`/admin/domains/${domainId}`);
-        return {
-          status: "error",
-          message: "Import rejected: the file has invalid rows. Fix them, or tick “Import valid rows only”.",
-          data: { preview: preview.data },
-        };
+  // A database failure (timeout, dropped pooled connection) must render
+  // an inline error and leave the admin page usable — never throw out of
+  // the Server Action, which replaces the page with the error screen.
+  try {
+    if (!skipInvalid) {
+      // Preview first so invalid rows are listed with nothing written.
+      const preview = await previewImport(guard.data, domainId, formData);
+      if (preview.ok) {
+        if (preview.data.invalidCount > 0) {
+          revalidatePath(`/admin/domains/${domainId}`);
+          return {
+            status: "error",
+            message: "Import rejected: the file has invalid rows. Fix them, or tick “Import valid rows only”.",
+            data: { preview: preview.data },
+          };
+        }
+        if (preview.data.rows.length === 0 && preview.data.existsCount === 0) {
+          return { status: "error", message: "No member rows found in this file." };
+        }
       }
-      if (preview.data.rows.length === 0 && preview.data.existsCount === 0) {
-        return { status: "error", message: "No member rows found in this file." };
-      }
+      // Clean (or not-found) previews continue into the commit below.
     }
-    // Clean (or not-found) previews continue into the commit below.
-  }
 
-  const committed = await commitImport(guard.data, domainId, batchKey, formData.get("file"), skipInvalid, corrId);
-  if (committed.ok) {
-    invalidateAfterWrite(domainId);
-    const s = committed.data;
+    const committed = await commitImport(guard.data, domainId, batchKey, formData.get("file"), skipInvalid, corrId);
+    if (committed.ok) {
+      invalidateAfterWrite(domainId);
+      const s = committed.data;
+      return {
+        status: "ok",
+        message: `Imported ${s.created} new member row${s.created === 1 ? "" : "s"} (${s.reactivated} restored, ${s.skipped} skipped, ${s.scoredRows} scored).`,
+        data: { summary: s },
+      };
+    }
     return {
-      status: "ok",
-      message: `Imported ${s.created} new member row${s.created === 1 ? "" : "s"} (${s.reactivated} restored, ${s.skipped} skipped, ${s.scoredRows} scored).`,
-      data: { summary: s },
+      status: "error",
+      message: committed.message,
+      fields: committed.fields,
+      data: { code: committed.code, kind: "import" },
+    };
+  } catch (error) {
+    logger.error("import.failed", { corrId, domainId }, error);
+    return {
+      status: "error",
+      message:
+        "The import could not be completed because of a database error. Nothing partial was kept — submit the same file again (it is idempotent and will not duplicate members).",
     };
   }
-  return {
-    status: "error",
-    message: committed.message,
-    fields: committed.fields,
-    data: { code: committed.code, kind: "import" },
-  };
 }
 
 /* ------------------------------------------------------------------ */

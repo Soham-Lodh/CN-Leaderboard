@@ -175,6 +175,41 @@ export const TX_OPTIONS: { maxWait: number; timeout: number } = {
 };
 
 /**
+ * Budget for an import commit. A bulk import is many sequential round
+ * trips inside ONE transaction (member + membership + audit writes per
+ * row); on a pooled/remote database each round trip can take hundreds
+ * of milliseconds, so the 10 s default expires mid-commit and Prisma
+ * reports P2028 ("Transaction already closed"). The budget scales with
+ * the row count and is capped so a hung transaction cannot live
+ * forever. Individual statements stay bounded by statement_timeout.
+ */
+export function importTxOptions(rowCount: number): { maxWait: number; timeout: number } {
+  const rows = Math.max(1, Math.min(rowCount, 500));
+  return {
+    maxWait: 15_000,
+    timeout: Math.min(180_000, Math.max(60_000, rows * 1_500)),
+  };
+}
+
+/**
+ * True when Prisma/ioredis reports that the interactive transaction it
+ * was using has expired, closed or could not be started in time. The
+ * work is rolled back by the server, so callers may report a safe
+ * retry instead of surfacing a crash.
+ */
+export function isTransactionExpired(error: unknown): boolean {
+  const codes = collectCodes(error);
+  if (codes.includes("P2028")) return true;
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message !== "string") return false;
+  return (
+    message.includes("Transaction already closed") ||
+    message.includes("Transaction not found") ||
+    message.includes("Unable to start a transaction")
+  );
+}
+
+/**
  * Reservations older than this are treated as abandoned (e.g. process
  * crash after reserve); services reuse them instead of treating them as
  * in-flight. Committed reservations are permanent by design.

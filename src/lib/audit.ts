@@ -46,20 +46,36 @@ export interface AuditRecordInput {
   metadata?: Record<string, unknown> | null;
 }
 
+function toAuditRow(input: AuditRecordInput): Prisma.AuditEventCreateManyInput {
+  return {
+    action: input.action,
+    targetType: input.targetType,
+    targetId: input.targetId,
+    actorStaffAccountId: input.actorStaffAccountId,
+    actorEmailSnapshot: input.actorEmailSnapshot ?? null,
+    domainId: input.domainId ?? null,
+    beforeState: input.beforeState as Prisma.InputJsonValue | undefined,
+    afterState: input.afterState as Prisma.InputJsonValue | undefined,
+    requestId: input.requestId,
+    metadata: input.metadata as Prisma.InputJsonValue | undefined,
+  };
+}
+
 /** Insert one audit event using a transaction client (co-commits with the write). */
 export async function recordAudit(tx: Prisma.TransactionClient, input: AuditRecordInput) {
-  await tx.auditEvent.create({
-    data: {
-      action: input.action,
-      targetType: input.targetType,
-      targetId: input.targetId,
-      actorStaffAccountId: input.actorStaffAccountId,
-      actorEmailSnapshot: input.actorEmailSnapshot ?? null,
-      domainId: input.domainId ?? null,
-      beforeState: input.beforeState as Prisma.InputJsonValue | undefined,
-      afterState: input.afterState as Prisma.InputJsonValue | undefined,
-      requestId: input.requestId,
-      metadata: input.metadata as Prisma.InputJsonValue | undefined,
-    },
-  });
+  await tx.auditEvent.create({ data: toAuditRow(input) });
+}
+
+/**
+ * Insert many audit events in a single statement. Bulk flows (imports)
+ * collect their events and flush once: one round trip instead of one
+ * per row, which keeps the commit inside its transaction budget on
+ * high-latency/pooled databases. Same transaction, same atomicity.
+ */
+export async function recordAudits(
+  tx: Prisma.TransactionClient,
+  inputs: AuditRecordInput[],
+): Promise<void> {
+  if (inputs.length === 0) return;
+  await tx.auditEvent.createMany({ data: inputs.map(toAuditRow) });
 }
